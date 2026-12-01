@@ -10,7 +10,7 @@ permissions:
 
 jobs:
   update-python-dependencies:
-    uses: luxonis/luxonis-ml/.github/workflows/reusable-dependencies-update.yaml@af658176eefa1e1c912d6292f86980ac03536ffc
+    uses: luxonis/luxonis-ml/.github/workflows/reusable-dependencies-update.yaml@e603f358251c0183de990829d16028aa79e5309c
     with:
       app-client-id: ${{ vars.ML_BOT_APP_CLIENT_ID }}
       export-script: scripts/export_requirements.sh
