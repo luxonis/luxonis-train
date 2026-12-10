@@ -25,7 +25,10 @@ from luxonis_train.registry import LOADERS
 from luxonis_train.typing import Labels
 from luxonis_train.utils.general import get_attribute_check_none
 
-LuxonisLoaderTorchOutput = tuple[dict[str, Tensor] | Tensor, Labels]
+LuxonisLoaderTorchOutput = (
+    tuple[dict[str, Tensor] | Tensor, Labels]
+    | tuple[dict[str, Tensor] | Tensor, Labels, dict[str, Any]]
+)
 
 MIXED_INPUT_TYPES_ERROR = (
     "All samples in a batch must have the same input type. "
@@ -442,7 +445,10 @@ class BaseLoaderTorch(
     def collate_fn(
         self,
         batch: list[LuxonisLoaderTorchOutput],
-    ) -> tuple[dict[str, Tensor] | Tensor, Labels]:
+    ) -> (
+        tuple[dict[str, Tensor] | Tensor, Labels]
+        | tuple[dict[str, Tensor] | Tensor, Labels, list[dict[str, Any]]]
+    ):
         """Merge a list of samples into one batch.
 
         The method stacks the inputs along a new first dimension. For
@@ -478,7 +484,15 @@ class BaseLoaderTorch(
         """
         inputs: tuple[dict[str, Tensor], ...] | tuple[Tensor, ...]
         labels: tuple[Labels, ...]
-        inputs, labels = zip(*batch, strict=True)
+        sample_size = len(batch[0])
+        if sample_size not in (2, 3) or any(
+            len(sample) != sample_size for sample in batch
+        ):
+            raise ValueError(
+                "All samples must consistently include inputs, labels, and optional metadata"
+            )
+        inputs = tuple(sample[0] for sample in batch)
+        labels = tuple(sample[1] for sample in batch)
 
         out_inputs = self._collate_inputs(inputs)
         out_labels = {
@@ -487,6 +501,8 @@ class BaseLoaderTorch(
             )
             for task in labels[0]
         }
+        if sample_size == 3:
+            return out_inputs, out_labels, [sample[2] for sample in batch]
         return out_inputs, out_labels
 
     @staticmethod

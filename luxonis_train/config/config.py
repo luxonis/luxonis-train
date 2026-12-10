@@ -6,6 +6,7 @@ root. The models reject an unknown key, so a typo fails at load time.
 """
 
 import json
+import math
 import re
 import sys
 from collections.abc import Mapping, Sequence
@@ -1575,6 +1576,8 @@ class TrainerConfig(BaseModelExtraForbid):
     gradient_clip_val: NonNegativeFloat | None = None
     gradient_clip_algorithm: Literal["norm", "value"] | None = None
     use_weighted_sampler: bool = False
+    # Training only: mean(weight[source_i] * loss_i), with batch-count normalization.
+    source_dataset_weights: dict[str, float] = Field(default_factory=dict)
     epochs: PositiveInt = 100
     overfit_batches: NonNegativeInt = 0
     resume_training: bool = False
@@ -1595,6 +1598,21 @@ class TrainerConfig(BaseModelExtraForbid):
     scheduler: SchedulerConfig = Field(default_factory=SchedulerConfig)
 
     training_strategy: ConfigItem | None = None
+
+    @field_validator("source_dataset_weights")
+    @classmethod
+    def validate_source_dataset_weights(
+        cls, weights: dict[str, float]
+    ) -> dict[str, float]:
+        if any(not name.strip() for name in weights):
+            raise ValueError("Source dataset names must be nonempty")
+        if any(
+            not math.isfinite(value) or value < 0 for value in weights.values()
+        ):
+            raise ValueError(
+                "Source dataset weights must be finite and nonnegative"
+            )
+        return weights
 
     @model_validator(mode="after")
     def validate_gradient_acc_scheduler(self) -> Self:

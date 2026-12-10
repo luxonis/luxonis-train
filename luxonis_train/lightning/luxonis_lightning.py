@@ -50,6 +50,7 @@ from luxonis_train.utils.checkpoint import (
     CHECKPOINT_FILTERED_STATE_DICT_PATTERN,
     filter_checkpoint_state_dict,
 )
+from luxonis_train.utils.source_dataset_weights import source_dataset_weights
 
 from .luxonis_output import LuxonisOutput
 from .utils import (
@@ -369,6 +370,7 @@ class LuxonisLightningModule(pl.LightningModule):
         labels: Labels | None = None,
         images: Tensor | None = None,
         *,
+        sample_weights: Tensor | None = None,
         compute_loss: bool = True,
         compute_metrics: bool = False,
         compute_visualizations: bool = False,
@@ -406,6 +408,8 @@ class LuxonisLightningModule(pl.LightningModule):
             images: The denormalized images of the batch, of shape
                 ``[B, C, H, W]``, that the visualizers draw on. ``None``
                 skips the visualizations.
+            sample_weights: Optional per-sample loss weights. Training passes
+                these from source provenance; metrics remain unweighted.
             compute_loss: Whether to run the losses.
             compute_metrics: Whether to update the metrics.
             compute_visualizations: Whether to run the visualizers.
@@ -446,6 +450,7 @@ class LuxonisLightningModule(pl.LightningModule):
                 images,
                 losses,
                 visualizations,
+                sample_weights=sample_weights,
                 compute_loss=compute_loss,
                 compute_metrics=compute_metrics,
                 compute_visualizations=compute_visualizations,
@@ -605,7 +610,23 @@ class LuxonisLightningModule(pl.LightningModule):
             ValueError: When no node produced a loss.
 
         """
-        outputs = self.full_forward(*train_batch)
+        inputs, labels = train_batch[:2]
+        weighting = self.cfg.trainer.source_dataset_weights
+        kwargs = {}
+        if weighting:
+            if len(train_batch) != 3:
+                raise ValueError(
+                    "source_dataset_weights requires sample metadata from the train loader"
+                )
+            reference = (
+                inputs
+                if isinstance(inputs, Tensor)
+                else next(iter(inputs.values()))
+            )
+            kwargs["sample_weights"] = source_dataset_weights(
+                train_batch[2], weighting, len(reference), self.device
+            )
+        outputs = self.full_forward(inputs, labels, **kwargs)
         if not outputs.losses:
             raise ValueError("Losses are empty, check if you defined any loss")
 
@@ -658,7 +679,7 @@ class LuxonisLightningModule(pl.LightningModule):
             ``cfg.trainer.log_sub_losses`` is on.
 
         """
-        return self._evaluation_step("val", *val_batch)
+        return self._evaluation_step("val", *val_batch[:2])
 
     @override
     def test_step(
@@ -678,7 +699,7 @@ class LuxonisLightningModule(pl.LightningModule):
             `validation_step`.
 
         """
-        return self._evaluation_step("test", *test_batch)
+        return self._evaluation_step("test", *test_batch[:2])
 
     @override
     def predict_step(
@@ -699,7 +720,7 @@ class LuxonisLightningModule(pl.LightningModule):
             visualizer. ``losses`` and ``metrics`` are empty.
 
         """
-        inputs, labels = batch
+        inputs, labels = batch[:2]
         images = get_denormalized_images(
             self.cfg,
             inputs[self.image_source] if isinstance(inputs, dict) else inputs,
@@ -1368,12 +1389,20 @@ class LuxonisLightningModule(pl.LightningModule):
         losses: _NodeLosses,
         visualizations: dict[str, dict[str, Tensor]],
         *,
+        sample_weights: Tensor | None = None,
         compute_loss: bool,
         compute_metrics: bool,
         compute_visualizations: bool,
     ) -> None:
         if compute_loss and node.losses and labels is not None:
-            self._collect_losses(node, node_name, outputs, labels, losses)
+            self._collect_losses(
+                node,
+                node_name,
+                outputs,
+                labels,
+                losses,
+                sample_weights=sample_weights,
+            )
 
         if compute_metrics and node.metrics and labels is not None:
             self._update_metrics(node, outputs, labels)
@@ -1390,12 +1419,19 @@ class LuxonisLightningModule(pl.LightningModule):
         outputs: Packet[Tensor],
         labels: Labels,
         losses: _NodeLosses,
+        *,
+        sample_weights: Tensor | None = None,
     ) -> None:
         for loss_name, loss in node.losses.items():
             loss.to(self.device)
             if self.training:
                 loss.train()
-            losses[node_name][loss_name] = loss.run(outputs, labels)
+            if sample_weights is None:
+                losses[node_name][loss_name] = loss.run(outputs, labels)
+            else:
+                losses[node_name][loss_name] = loss.run(
+                    outputs, labels, sample_weights=sample_weights
+                )
 
     def _update_metrics(
         self, node: NodeWrapper, outputs: Packet[Tensor], labels: Labels

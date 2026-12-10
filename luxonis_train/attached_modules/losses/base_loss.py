@@ -4,6 +4,7 @@ from abc import abstractmethod
 from functools import cached_property
 from inspect import Parameter
 
+import torch
 from torch import Tensor
 from typeguard import typechecked
 
@@ -98,7 +99,11 @@ class BaseLoss(BaseAttachedModule, register=False, registry=LOSSES):
         return get_signature(self.forward)
 
     def run(
-        self, inputs: Packet[Tensor], labels: Labels
+        self,
+        inputs: Packet[Tensor],
+        labels: Labels,
+        *,
+        sample_weights: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, dict[str, Tensor]]:
         """Resolve the inputs of `forward` and apply the loss weight.
 
@@ -109,14 +114,46 @@ class BaseLoss(BaseAttachedModule, register=False, registry=LOSSES):
             inputs: The output packet of the node.
             labels: The labels of the batch, keyed
                 ``<task_name>/<label>``.
+            sample_weights: Optional source weights, passed only to losses
+                that explicitly implement per-sample weighted reduction.
 
         Returns:
             The result of `forward`, with ``final_loss_weight`` applied
             to the main value. Sub-losses remain unscaled.
 
         """
-        loss = self(**self.get_parameters(inputs, labels))
+        parameters = self.get_parameters(inputs, labels)
+        if sample_weights is not None:
+            if "sample_weights" not in self._signature:
+                raise ValueError(
+                    f"{type(self).__name__} does not support sample_weights; "
+                    "implement per-sample reduction before enabling source_dataset_weights"
+                )
+            parameters["sample_weights"] = sample_weights
+        loss = self(**parameters)
         if isinstance(loss, Tensor):
             return loss * self.__final_loss_weight
         main_loss, sublosses = loss
         return main_loss * self.__final_loss_weight, sublosses
+
+    @staticmethod
+    def prepare_sample_weights(
+        sample_weights: Tensor | None, reference: Tensor
+    ) -> Tensor | None:
+        """Validate one nonnegative finite weight per sample, on the loss device.
+
+        Losses apply weights before their existing reduction; their denominator
+        stays independent of the weights. Zero weights remove a sample's gradient.
+        """
+        if sample_weights is None:
+            return None
+        if (
+            sample_weights.ndim != 1
+            or sample_weights.shape[0] != reference.shape[0]
+            or not bool(torch.isfinite(sample_weights).all())
+            or bool((sample_weights < 0).any())
+        ):
+            raise ValueError(
+                "sample_weights must be a finite nonnegative vector with one value per sample"
+            )
+        return sample_weights.to(device=reference.device, dtype=torch.float32)

@@ -89,7 +89,12 @@ class CTCLoss(BaseLoss):
         self.loss_func = nn.CTCLoss(blank=0, reduction="none")
         self._use_focal_loss = use_focal_loss
 
-    def forward(self, predictions: Tensor, target: Tensor) -> Tensor:
+    def forward(
+        self,
+        predictions: Tensor,
+        target: Tensor,
+        sample_weights: Tensor | None = None,
+    ) -> Tensor:
         r"""Compute the CTC loss of a batch of text predictions.
 
         The method encodes ``target`` with the encoder of the node and
@@ -107,6 +112,9 @@ class CTCLoss(BaseLoss):
             target: The ``metadata/text`` label of shape ``[B, L]``.
                 Each value is the Unicode code point of one character,
                 and ``0`` pads the shorter texts.
+            sample_weights: Optional nonnegative weight for each sequence.
+                The denominator stays the original batch size, and the loss
+                keeps its existing sequence-length normalization behavior.
 
         Returns:
             The mean loss over the batch, as a scalar.
@@ -134,6 +142,16 @@ class CTCLoss(BaseLoss):
             0.4883
 
         """
+        sample_weights = self.prepare_sample_weights(
+            sample_weights, predictions
+        )
+        batch_size = predictions.shape[0]
+        if sample_weights is not None:
+            active = sample_weights > 0
+            if not bool(active.any()):
+                return predictions.sum() * 0
+            predictions, target = predictions[active], target[active]
+            sample_weights = sample_weights[active]
         target = self.node.encoder(target).to(predictions.device)
         target_lengths = torch.sum(target != 0, dim=1)
 
@@ -153,4 +171,6 @@ class CTCLoss(BaseLoss):
             weight = (1.0 - torch.exp(-loss)) ** 2
             loss = loss * weight
 
+        if sample_weights is not None:
+            return (loss * sample_weights).sum() / batch_size
         return loss.mean()

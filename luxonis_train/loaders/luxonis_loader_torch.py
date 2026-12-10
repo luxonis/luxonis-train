@@ -5,6 +5,7 @@ into a new dataset.
 
 """
 
+from collections import Counter
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Literal
@@ -16,12 +17,16 @@ from luxonis_ml.data import Category, LuxonisDataset, LuxonisLoader
 from luxonis_ml.data.parsers import LuxonisParser
 from luxonis_ml.data.utils import split_task
 from luxonis_ml.enums import DatasetType
+from luxonis_ml.ldf import DatasetRecord
 from luxonis_ml.typing import Params
 from torch import Size, Tensor
 from typing_extensions import override
 
 from luxonis_train.loaders import BaseLoaderTorch
 from luxonis_train.typing import Labels
+from luxonis_train.utils.source_dataset_weights import (
+    validate_source_dataset_metadata,
+)
 
 
 class LuxonisLoaderTorch(BaseLoaderTorch):
@@ -309,6 +314,54 @@ class LuxonisLoaderTorch(BaseLoaderTorch):
         if self._return_sample_metadata:
             return img, tensor_labels, output.metadata
         return img, tensor_labels
+
+    def validate_source_dataset_weights(
+        self, weights: Mapping[str, float]
+    ) -> dict[str, int]:
+        """Audit selected train groups using metadata only, without image reads.
+
+        Run after subclass filtering so other formats and held-out splits do
+        not affect the audit. Nominal source mass is count times multiplier;
+        it is not a guarantee of effective sampling or a family-balanced loss.
+        """
+        dataframe = self.loader._df
+        if "sample_metadata" not in dataframe.columns:
+            raise ValueError(
+                "source_dataset_weights requires sample_metadata in the dataset"
+            )
+        selected = self.loader._instances
+        rows = (
+            dataframe.select("group_id", "sample_metadata")
+            .filter(dataframe["group_id"].is_in(selected))
+            .unique(subset="group_id", keep="last", maintain_order=True)
+        )
+        sources = validate_source_dataset_metadata(
+            (
+                DatasetRecord.decode_metadata(value)
+                for value in rows["sample_metadata"]
+            ),
+            weights,
+        )
+        counts = Counter(sources)
+        total_mass = sum(
+            count * weights[source] for source, count in counts.items()
+        )
+        logger.info(
+            "Source loss-weight preflight: {} selected train groups; total nominal mass={:.6g}",
+            len(selected),
+            total_mass,
+        )
+        for source, count in sorted(counts.items()):
+            mass = count * weights[source]
+            logger.info(
+                "Training source '{}': count={}, weight={:.6g}, nominal mass={:.6g} ({:.2%})",
+                source,
+                count,
+                weights[source],
+                mass,
+                mass / total_mass if total_mass else 0.0,
+            )
+        return dict(counts)
 
     @override
     def set_class_mapping(self, classes: dict[str, dict[str, int]]) -> None:

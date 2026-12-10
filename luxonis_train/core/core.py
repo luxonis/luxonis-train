@@ -409,8 +409,16 @@ class LuxonisModel:
             "val": self.cfg.loader.val_view,
             "test": self.cfg.loader.test_view,
         }[view]
+        loader_params = dict(self.cfg.loader.params)
+        weighting = self.cfg.trainer.source_dataset_weights
+        if (
+            view == "train"
+            and weighting
+            and issubclass(Loader, LuxonisLoaderTorch)
+        ):
+            loader_params["return_sample_metadata"] = True
         try:
-            return Loader(
+            loader = Loader(
                 view=view_name,
                 image_source=self.cfg.loader.image_source,
                 height=self.cfg_preprocessing.train_image_size.height,
@@ -419,7 +427,7 @@ class LuxonisModel:
                 color_space=self.cfg_preprocessing.color_space,
                 keep_aspect_ratio=self.cfg_preprocessing.keep_aspect_ratio,
                 seed=self.cfg.trainer.seed,
-                **self.cfg.loader.params,  # type: ignore
+                **loader_params,  # type: ignore
             )
         except Exception:
             if not self._allow_empty_dataset:
@@ -443,6 +451,21 @@ class LuxonisModel:
                 color_space=self.cfg_preprocessing.color_space,
                 **self.cfg.loader.params,  # type: ignore
             )
+
+        if view == "train" and weighting:
+            validate_weights = getattr(
+                loader, "validate_source_dataset_weights", None
+            )
+            if validate_weights is not None:
+                validate_weights(weighting)
+            else:
+                logger.warning(
+                    "Loader '{}' has no source metadata preflight; "
+                    "source_dataset_weights will validate each training batch. "
+                    "The custom loader must return sample metadata.",
+                    loader_name,
+                )
+        return loader
 
     def _log_loader_sizes(self) -> None:
         for name, loader in self.loaders.items():
