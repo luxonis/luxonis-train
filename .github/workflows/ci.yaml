@@ -104,6 +104,7 @@ jobs:
         if: ${{ github.event_name == 'pull_request' && !inputs.train_ref }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -166,7 +167,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Install uv
@@ -196,7 +197,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Install uv
@@ -220,7 +221,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Install uv
@@ -262,7 +263,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Install uv
@@ -313,7 +314,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Install uv
@@ -395,7 +396,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Install uv
@@ -547,7 +548,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref }}
+          ref: ${{ inputs.train_ref || github.event.pull_request.head.sha }}
           persist-credentials: false
 
       - name: Download coverage artifacts
