@@ -372,31 +372,36 @@ def xor_dataset(data_dir: Path) -> LuxonisTestDataset:
 
 @dataclass
 class LuxonisTestDatasets:
-    parking_lot_dataset: LuxonisDataset
-    coco_dataset: LuxonisTestDataset
-    cifar10_dataset: LuxonisTestDataset
-    toy_ocr_dataset: LuxonisTestDataset
-    embedding_dataset: LuxonisTestDataset
-    anomaly_detection_dataset: LuxonisTestDataset
+    _request: pytest.FixtureRequest
+
+    @property
+    def parking_lot_dataset(self) -> LuxonisDataset:
+        return self._request.getfixturevalue("parking_lot_dataset")
+
+    @property
+    def coco_dataset(self) -> LuxonisTestDataset:
+        return self._request.getfixturevalue("coco_dataset")
+
+    @property
+    def cifar10_dataset(self) -> LuxonisTestDataset:
+        return self._request.getfixturevalue("cifar10_dataset")
+
+    @property
+    def toy_ocr_dataset(self) -> LuxonisTestDataset:
+        return self._request.getfixturevalue("toy_ocr_dataset")
+
+    @property
+    def embedding_dataset(self) -> LuxonisTestDataset:
+        return self._request.getfixturevalue("embedding_dataset")
+
+    @property
+    def anomaly_detection_dataset(self) -> LuxonisTestDataset:
+        return self._request.getfixturevalue("anomaly_detection_dataset")
 
 
-@pytest.fixture(scope="session")
-def test_datasets(
-    parking_lot_dataset: LuxonisDataset,
-    coco_dataset: LuxonisTestDataset,
-    cifar10_dataset: LuxonisTestDataset,
-    toy_ocr_dataset: LuxonisTestDataset,
-    embedding_dataset: LuxonisTestDataset,
-    anomaly_detection_dataset: LuxonisTestDataset,
-) -> LuxonisTestDatasets:
-    return LuxonisTestDatasets(
-        parking_lot_dataset,
-        coco_dataset,
-        cifar10_dataset,
-        toy_ocr_dataset,
-        embedding_dataset,
-        anomaly_detection_dataset,
-    )
+@pytest.fixture
+def test_datasets(request: pytest.FixtureRequest) -> LuxonisTestDatasets:
+    return LuxonisTestDatasets(request)
 
 
 @pytest.fixture
