@@ -12,6 +12,7 @@ jobs:
   release:
     if: >-
       github.event.pull_request.merged &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
       startsWith(github.event.pull_request.head.ref, 'release/')
     uses: luxonis/luxonis-ml/.github/workflows/reusable-release-tag.yaml@af658176eefa1e1c912d6292f86980ac03536ffc
     with:

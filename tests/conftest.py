@@ -1,3 +1,4 @@
+import os
 import random
 import shutil
 import zipfile
@@ -57,8 +58,15 @@ def set_environment(work_dir: Path) -> None:
 
 
 @pytest.fixture(scope="session")
-def parking_lot_dataset(data_dir: Path) -> LuxonisDataset:
-    url = "gs://luxonis-test-bucket/luxonis-train-test-data/datasets/ParkingLot3.zip"
+def gcs_data() -> str:
+    if os.getenv("LOCAL_ONLY") == "true":
+        pytest.skip("This test requires private GCS fixtures")
+    return "gs://luxonis-test-bucket/luxonis-train-test-data"
+
+
+@pytest.fixture(scope="session")
+def parking_lot_dataset(data_dir: Path, gcs_data: str) -> LuxonisDataset:
+    url = f"{gcs_data}/datasets/ParkingLot3.zip"
     return LuxonisParser(
         url,
         dataset_name="ParkingLot3",
@@ -68,34 +76,34 @@ def parking_lot_dataset(data_dir: Path) -> LuxonisDataset:
 
 
 @pytest.fixture(scope="session")
-def dinov3_weights() -> Path:
+def dinov3_weights(gcs_data: str) -> Path:
     checkpoint_name = "dinov3_vits16_pretrain_lvd1689m-08c60483.pth"
     dest_dir = Path("tests", "data", "checkpoints")
-    remote_path = f"gs://luxonis-test-bucket/luxonis-train-test-data/checkpoints/{checkpoint_name}"
+    remote_path = f"{gcs_data}/checkpoints/{checkpoint_name}"
     return LuxonisFileSystem.download(remote_path, dest=dest_dir)
 
 
 @pytest.fixture(scope="session")
-def strict_loading_original_ckpt() -> Path:
+def strict_loading_original_ckpt(gcs_data: str) -> Path:
     checkpoint_name = "original_ckpt.ckpt"
     dest_dir = Path("tests", "data", "checkpoints")
-    remote_path = f"gs://luxonis-test-bucket/luxonis-train-test-data/checkpoints/{checkpoint_name}"
+    remote_path = f"{gcs_data}/checkpoints/{checkpoint_name}"
     return LuxonisFileSystem.download(remote_path, dest=dest_dir)
 
 
 @pytest.fixture(scope="session")
-def strict_loading_modified_model_ckpt() -> Path:
+def strict_loading_modified_model_ckpt(gcs_data: str) -> Path:
     checkpoint_name = "modified_model_ckpt.ckpt"
     dest_dir = Path("tests", "data", "checkpoints")
-    remote_path = f"gs://luxonis-test-bucket/luxonis-train-test-data/checkpoints/{checkpoint_name}"
+    remote_path = f"{gcs_data}/checkpoints/{checkpoint_name}"
     return LuxonisFileSystem.download(remote_path, dest=dest_dir)
 
 
 @pytest.fixture(scope="session")
-def strict_loading_modified_attached_modules_ckpt() -> Path:
+def strict_loading_modified_attached_modules_ckpt(gcs_data: str) -> Path:
     checkpoint_name = "modified_attached_modules_ckpt.ckpt"
     dest_dir = Path("tests", "data", "checkpoints")
-    remote_path = f"gs://luxonis-test-bucket/luxonis-train-test-data/checkpoints/{checkpoint_name}"
+    remote_path = f"{gcs_data}/checkpoints/{checkpoint_name}"
     return LuxonisFileSystem.download(remote_path, dest=dest_dir)
 
 
@@ -202,11 +210,11 @@ def coco_dataset(coco_dir: Path) -> LuxonisTestDataset:
 
 
 @pytest.fixture(scope="session")
-def cifar10_dataset(data_dir: Path) -> LuxonisTestDataset:
+def cifar10_dataset(data_dir: Path, gcs_data: str) -> LuxonisTestDataset:
     output_folder = data_dir / "cifar10"
     if not output_folder.exists() or not list(output_folder.iterdir()):
         output_folder = LuxonisFileSystem.download(
-            "gs://luxonis-test-bucket/luxonis-train-test-data/datasets/cifar10",
+            f"{gcs_data}/datasets/cifar10",
             data_dir,
         )
     cifar10_torch = torchvision.datasets.CIFAR10(

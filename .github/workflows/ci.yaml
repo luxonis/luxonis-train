@@ -72,6 +72,13 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  LOCAL_ONLY: &local-only >-
+    ${{ github.event_name == 'pull_request' &&
+    (github.event.pull_request.head.repo.full_name != github.repository ||
+     github.event.pull_request.user.login == 'dependabot[bot]' ||
+     github.actor == 'dependabot[bot]') }}
+
 jobs:
   # Selects the GPU tests. A change of the documentation only runs none
   # (see scripts/only_docstrings_changed.py). A draft skips the heavy suite
@@ -79,6 +86,11 @@ jobs:
   # scripts/select_tests.py). Any other run uses every suite in full, which
   # writes the test maps.
   plan:
+    if: >-
+      github.event_name != 'pull_request' ||
+      (github.event.pull_request.head.repo.full_name == github.repository &&
+       github.event.pull_request.user.login != 'dependabot[bot]' &&
+       github.actor != 'dependabot[bot]')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -92,7 +104,6 @@ jobs:
         if: ${{ github.event_name == 'pull_request' && !inputs.train_ref }}
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -155,7 +166,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -185,7 +196,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -209,7 +220,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -251,7 +262,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -302,7 +313,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -335,7 +346,7 @@ jobs:
           -o junit_family=legacy
 
       - name: Upload doctest results to Codecov
-        if: ${{ always() }}
+        if: ${{ always() && env.LOCAL_ONLY != 'true' }}
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -365,7 +376,7 @@ jobs:
       - doctests
 
     # The suites come from `pytest_collection_modifyitems` in tests/conftest.py.
-    strategy:
+    strategy: &cpu-matrix
       matrix:
         suite: [cpu]
 
@@ -376,12 +387,15 @@ jobs:
       contents: read
       id-token: write
 
+    env: &test-env
+      GPU_TESTS: ${{ needs.plan.outputs.gpu_tests }}
+
     steps: &test-steps
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Install uv
@@ -406,6 +420,7 @@ jobs:
           uv pip install --python .venv "luxonis-ml[data,tracker] @ git+https://github.com/luxonis/luxonis-ml.git@${ML_REF}"
 
       - name: Authenticate to Google Cloud
+        if: ${{ env.LOCAL_ONLY != 'true' }}
         id: google-auth
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
         with:
@@ -420,11 +435,13 @@ jobs:
         env:
           LUXONISML_BUCKET: luxonis-test-bucket
           SUITE: ${{ matrix.suite }}
-          GPU_TESTS: ${{ needs.plan.outputs.gpu_tests }}
-          HUBAI_API_KEY: ${{ secrets.HUBAI_API_KEY }}
+          HUBAI_API_KEY: ${{ env.LOCAL_ONLY != 'true' && secrets.HUBAI_API_KEY || '' }}
         run: |
           args=(-x --cov "--cov-report=xml:coverage-$SUITE.xml"
             "--junitxml=junit-$SUITE.xml" -o junit_family=legacy -m "$SUITE")
+          if [[ "$LOCAL_ONLY" == true ]]; then
+            args+=(--deselect=tests/integration/test_convert.py::test_convert_with_hubai)
+          fi
           jq -r --arg suite "$SUITE" '.[$suite] // [] | .[]' <<< "$GPU_TESTS" > selected-tests.txt
           if [[ -s selected-tests.txt ]]; then
             uv run --no-sync python scripts/run_selected_tests.py selected-tests.txt "${args[@]}"
@@ -455,7 +472,7 @@ jobs:
           retention-days: 90
 
       - name: Upload test results to Codecov
-        if: ${{ always() }}
+        if: ${{ always() && env.LOCAL_ONLY != 'true' }}
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
@@ -474,6 +491,16 @@ jobs:
           path: coverage-${{ matrix.suite }}.xml
           if-no-files-found: ignore
           overwrite: true
+
+  local-tests:
+    name: tests
+    if: *local-only
+    needs: [config-test, doctests]
+    runs-on: ubuntu-latest
+    strategy: *cpu-matrix
+    env:
+      GPU_TESTS: "{}"
+    steps: *test-steps
 
   # Waits for the `cpu` suite, so that its failures cost no GPU time.
   gpu-tests:
@@ -494,6 +521,7 @@ jobs:
       contents: read
       id-token: write
 
+    env: *test-env
     steps: *test-steps
 
   # Coverage is uploaded once, after all the suites have finished. Uploading
@@ -519,7 +547,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           repository: ${{ inputs.train_ref && 'Luxonis/luxonis-train' || github.repository }}
-          ref: ${{ inputs.train_ref || github.head_ref || github.ref }}
+          ref: ${{ inputs.train_ref }}
           persist-credentials: false
 
       - name: Download coverage artifacts
